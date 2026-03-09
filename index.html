@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VoxScript: Block, Web y PDF</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root { --p: #2196F3; --bg: #f4f7f6; }
+        * { box-sizing: border-box; border-radius: 8px; font-family: 'Segoe UI', sans-serif; }
+        
+        body { margin: 0; background: var(--bg); display: flex; flex-direction: column; min-height: 100vh; }
+
+        header { 
+            background: #fff; padding: 12px; display: flex; 
+            justify-content: space-between; align-items: center; 
+            border-bottom: 2px solid var(--p); position: sticky; top: 0; z-index: 1000;
+        }
+
+        .vista { display: none; flex-direction: column; padding: 15px; width: 100%; max-width: 800px; margin: 0 auto; }
+        .activa { display: flex; }
+
+        /* Área de escritura que crece como un libro */
+        #editor-container { background: #fff; min-height: 80vh; padding: 40px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-top: 10px; }
+        #titulo-nota { width: 100%; border: none; font-size: 28px; font-weight: bold; outline: none; margin-bottom: 20px; color: var(--p); border-bottom: 1px solid #eee; }
+        #editor { min-height: 60vh; outline: none; font-size: 19px; line-height: 1.8; color: #1a1a1a; word-wrap: break-word; }
+
+        .toolbar { 
+            display: flex; gap: 8px; padding: 10px; background: #fff; 
+            position: sticky; top: 60px; z-index: 999; border-bottom: 1px solid #ddd;
+            overflow-x: auto; white-space: nowrap;
+        }
+        .toolbar button { background: #f8f9fa; border: 1px solid #ccc; padding: 10px 15px; font-weight: bold; }
+
+        /* Botones de contacto flotantes */
+        .float-contact { position: fixed; bottom: 20px; left: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 2000; }
+        .btn-f { display: none; padding: 15px 25px; color: white; text-decoration: none; font-weight: bold; border-radius: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+
+        /* Plantillas de inicio */
+        .lista-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 15px; padding-top: 20px; }
+        .nota-card { background: #fff; padding: 20px; border-top: 4px solid var(--p); box-shadow: 0 2px 8px rgba(0,0,0,0.1); cursor: pointer; min-height: 100px; }
+    </style>
+</head>
+<body>
+
+    <div id="v-inicio" class="vista activa">
+        <header><strong>VoxScript Hub</strong> <button onclick="irA('v-config')">⚙️ Ajustes</button></header>
+        <div id="lista-notas" class="lista-container"></div>
+        <button onclick="newNote()" style="position:fixed; bottom:30px; right:30px; width:70px; height:70px; border-radius:50%; background:var(--p); color:white; font-size:40px; border:none; shadow:0 5px 15px rgba(0,0,0,0.3)">+</button>
+    </div>
+
+    <div id="v-editor" class="vista">
+        <header>
+            <button onclick="irA('v-inicio')">⬅️</button>
+            <div style="display:flex; gap:8px;">
+                <button onclick="addPayCard()" style="background:#FF9800; color:white; border:none;">💰 Cobrar</button>
+                <button onclick="saveNote()" style="background:var(--p); color:white; border:none; padding:10px 20px;">💾 Guardar</button>
+            </div>
+        </header>
+
+        <div class="toolbar">
+            <button onclick="format('bold')">B</button>
+            <button onclick="format('italic')">I</button>
+            <button onclick="format('underline')">U</button>
+            <button onclick="dictar()" id="btn-mic" style="color:red;">🎤 Dictar</button>
+            <button onclick="speak()" style="background:#e3f2fd;">▶️ Oír Texto</button>
+            <button onclick="exportPDF()" style="background:#ffebee; color:#c62828;">📄 PDF Paginado</button>
+        </div>
+
+        <div id="editor-container">
+            <input type="text" id="titulo-nota" placeholder="Título de tu obra...">
+            <div id="editor" contenteditable="true" placeholder="Empieza a escribir tu idea o libro aquí..."></div>
+        </div>
+    </div>
+
+    <div id="v-config" class="vista">
+        <header><button onclick="irA('v-inicio')">⬅️</button> <strong>Configuración</strong></header>
+        <div style="padding:10px;">
+            <h3>Datos de Cobro</h3>
+            <input type="text" id="d1" placeholder="Banco" style="width:100%; padding:12px; margin:5px 0;">
+            <input type="text" id="d2" placeholder="Cuenta / CLABE" style="width:100%; padding:12px; margin:5px 0;">
+            <input type="text" id="d3" placeholder="Titular" style="width:100%; padding:12px; margin:5px 0;">
+            <h3>Contacto Directo</h3>
+            <input type="text" id="ws-val" placeholder="WhatsApp (Ej: 521...)" style="width:100%; padding:12px; margin:5px 0;">
+            <input type="email" id="em-val" placeholder="Email de negocios" style="width:100%; padding:12px; margin:5px 0;">
+            <button onclick="saveConfig()" style="width:100%; background:var(--p); color:white; padding:15px; border:none; margin-top:10px;">✅ Guardar Configuración</button>
+        </div>
+    </div>
+
+    <div class="float-contact">
+        <a id="btn-ws" href="#" class="btn-f" style="background:#25D366;">💬 WhatsApp</a>
+        <a id="btn-em" href="#" class="btn-f" style="background:#D44638;">✉️ Email</a>
+    </div>
+
+    <script>
+        const editor = document.getElementById('editor');
+        let currentId = null;
+
+        function irA(v) {
+            document.querySelectorAll('.vista').forEach(x => x.classList.remove('activa'));
+            document.getElementById(v).classList.add('activa');
+            if(v === 'v-inicio') renderList();
+            refreshContacts();
+        }
+
+        function format(cmd) { document.execCommand(cmd, false, null); editor.focus(); }
+
+        // --- SISTEMA DE VOZ AVANZADO ---
+        function speak() {
+            window.speechSynthesis.cancel();
+            const text = editor.innerText;
+            if(!text) return alert("Escribe algo para poder leerlo.");
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            const voices = window.speechSynthesis.getVoices();
+            
+            // Buscar voz en español (preferentemente Google o de sistema)
+            const spanishVoice = voices.find(v => v.lang.includes('es')) || voices[0];
+            utterance.voice = spanishVoice;
+            utterance.rate = 0.9; // Velocidad natural para libros
+            
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- DICTADO POR VOZ (MICRÓFONO) ---
+        function dictar() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) return alert("Tu navegador no permite dictado.");
+
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'es-MX';
+            recognition.interimResults = false;
+
+            recognition.onstart = () => { document.getElementById('btn-mic').innerText = "🛑 Grabando..."; };
+            recognition.onresult = (e) => {
+                const transcript = e.results[0][0].transcript;
+                editor.innerHTML += (editor.innerHTML ? " " : "") + transcript;
+            };
+            recognition.onend = () => { document.getElementById('btn-mic').innerText = "🎤 Dictar"; };
+            recognition.start();
+        }
+
+        // --- PDF MULTIPÁGINA ---
+        function exportPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const title = document.getElementById('titulo-nota').value || "Documento VoxScript";
+            const text = editor.innerText;
+
+            // Configuración de estilo
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(20);
+            doc.text(title, 20, 25); // Título con margen
+            
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(12);
+            
+            // Esto es lo que hace que parezca profesional: margen de 20mm a los lados
+            const splitText = doc.splitTextToSize(text, 170); 
+            doc.text(splitText, 20, 40);
+            
+            doc.save(`${title}.pdf`);
+        }
+
+        function saveConfig() {
+            const cfg = { d1: document.getElementById('d1').value, d2: document.getElementById('d2').value, d3: document.getElementById('d3').value, ws: document.getElementById('ws-val').value, em: document.getElementById('em-val').value };
+            localStorage.setItem('vox_cfg_final', JSON.stringify(cfg));
+            irA('v-inicio');
+        }
+
+        function refreshContacts() {
+            const c = JSON.parse(localStorage.getItem('vox_cfg_final'));
+            const w = document.getElementById('btn-ws'), e = document.getElementById('btn-em');
+            if(c && c.ws) { w.href = `https://wa.me/${c.ws}`; w.style.display = 'block'; }
+            if(c && c.em) { e.href = `mailto:${c.em}`; e.style.display = 'block'; }
+        }
+
+        function saveNote() {
+            let notes = JSON.parse(localStorage.getItem('vox_notes') || '[]');
+            const data = { id: currentId || Date.now(), t: document.getElementById('titulo-nota').value || 'Idea Nueva', h: editor.innerHTML };
+            if(currentId) notes = notes.map(n => n.id === currentId ? data : n); else notes.push(data);
+            localStorage.setItem('vox_notes', JSON.stringify(notes));
+            irA('v-inicio');
+        }
+
+        function renderList() {
+            const container = document.getElementById('lista-notas');
+            container.innerHTML = '';
+            const notes = JSON.parse(localStorage.getItem('vox_notes') || '[]');
+            notes.forEach(n => {
+                const card = document.createElement('div');
+                card.className = 'nota-card';
+                card.onclick = () => { currentId = n.id; editor.innerHTML = n.h; document.getElementById('titulo-nota').value = n.t; irA('v-editor'); };
+                card.innerHTML = `<strong>${n.t}</strong>`;
+                container.appendChild(card);
+            });
+        }
+
+        function newNote() { currentId = null; editor.innerHTML = ''; document.getElementById('titulo-nota').value = ''; irA('v-editor'); }
+        
+        function addPayCard() {
+            const c = JSON.parse(localStorage.getItem('vox_cfg_final'));
+            if(!c) return alert("Configura tus pagos en Ajustes.");
+            editor.insertAdjacentHTML('beforeend', `<div style="border:2px solid var(--p); padding:15px; margin:20px 0; background:#f9f9f9;"><strong>PAGO:</strong><br>${c.d1}<br>${c.d2}<br>${c.d3}</div>`);
+        }
+
+        window.onload = () => {
+            renderList();
+            const c = JSON.parse(localStorage.getItem('vox_cfg_final'));
+            if(c) {
+                document.getElementById('d1').value = c.d1; document.getElementById('d2').value = c.d2;
+                document.getElementById('d3').value = c.d3; document.getElementById('ws-val').value = c.ws;
+                document.getElementById('em-val').value = c.em || '';
+            }
+            // Precargar voces
+            window.speechSynthesis.getVoices();
+        };
+    </script>
+</body>
+</html>
